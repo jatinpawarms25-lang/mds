@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SpeakButton } from '../components/SpeakButton';
 import { useSyncCollection } from '../hooks/useSyncStore';
 import { buildCardsFromNote } from '../memory/notes';
 import type { CardRecord, NoteRecord } from '../memory/types';
@@ -62,7 +63,7 @@ const VOLATILE_CARDS: VolatileItem[] = [
     category: 'Oral Surgery',
     title: 'Pederson Difficulty Index (Lower 3rd Molar)',
     front: 'Scores for Angulation, Depth, and Ramus Relation?',
-    back: 'Spatial: Mesioangular 1, Horizontal 2, Vertical 2, Distoangular 3. Depth: Level A 1, Level B 2, Level C 3. Ramus: Class I 1, Class II 2, Class III 3. Sum: 3-4 (Easy), 5-6 (Moderate), 7-10 (Difficult).'
+    back: 'Spatial: Mesioangular 1, Horizontal 2, Vertical 3, Distoangular 4. Depth: Level A 1, Level B 2, Level C 3. Ramus: Class I 1, Class II 2, Class III 3. Sum: 3-4 (Easy), 5-6 (Moderate), 7-10 (Difficult).'
   },
   {
     id: 'v_lefort',
@@ -103,7 +104,7 @@ export default function VolatileVaultScreen() {
   const [laType, setLaType] = useState<'lido_epi' | 'lido_plain' | 'articaine' | 'bupivacaine'>('lido_epi');
 
   // Pederson Calculator State
-  const [pedSpatial, setPedSpatial] = useState(1); // 1: Mesio, 2: Horiz, 2: Vert, 3: Disto
+  const [pedSpatial, setPedSpatial] = useState(1); // 1: Mesio, 2: Horiz, 3: Vert, 4: Disto
   const [pedDepth, setPedDepth] = useState(1); // 1: Level A, 2: Level B, 3: Level C
   const [pedRamus, setPedRamus] = useState(1); // 1: Class I, 2: Class II, 3: Class III
 
@@ -177,7 +178,7 @@ export default function VolatileVaultScreen() {
     : { type: 'Skeletal Class II', desc: 'Mandibular retrognathism or maxillary prognathism (Convex profile)', color: 'text-sky-400' };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto fluid-screen">
+    <div className="space-y-6 max-w-6xl mx-auto">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -217,7 +218,7 @@ export default function VolatileVaultScreen() {
 
       {/* Tab 1: Cards */}
       {activeTab === 'cards' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div key="vault-cards" className="grid grid-cols-1 md:grid-cols-2 gap-4 fluid-panel">
           {VOLATILE_CARDS.map((card) => {
             const isShaky = shakyMap.get(card.id) ?? false;
             const open = Boolean(revealed[card.id]);
@@ -228,6 +229,11 @@ export default function VolatileVaultScreen() {
                 <div className="flex items-center justify-between border-b border-white/10 pb-2 gap-2">
                   <span className="text-[10px] font-bold text-sky-400 uppercase tracking-wider">{card.category}</span>
                   <div className="flex items-center gap-1.5 shrink-0">
+                    <SpeakButton
+                      id={`vv-${card.id}`}
+                      text={`${card.title}. ${card.front} ${card.back}`}
+                      label="Audio"
+                    />
                     <button
                       type="button"
                       onClick={() => void handleSaveToFSRS(card)}
@@ -262,7 +268,7 @@ export default function VolatileVaultScreen() {
                   className="w-full text-left p-3.5 sm:p-4 rounded-2xl bg-white/[0.03] border border-white/10 text-xs transition-colors hover:bg-white/[0.05]"
                 >
                   {open ? (
-                    <span className="text-emerald-300 font-semibold leading-relaxed block">{card.back}</span>
+                    <span className="text-emerald-300 font-semibold leading-relaxed block reveal-pop">{card.back}</span>
                   ) : (
                     <span className="text-slate-300 leading-relaxed block">{card.front} <span className="text-sky-400 text-[11px] block mt-1">(Tap to reveal)</span></span>
                   )}
@@ -275,7 +281,7 @@ export default function VolatileVaultScreen() {
 
       {/* Tab 2: LA Calculator */}
       {activeTab === 'la_calc' && (
-        <div className="glass-card rounded-2xl sm:rounded-3xl p-6 space-y-6 max-w-2xl mx-auto border border-white/10">
+        <div key="vault-la" className="glass-card rounded-2xl sm:rounded-3xl p-6 space-y-6 max-w-2xl mx-auto border border-white/10 fluid-panel">
           <div className="border-b border-white/10 pb-3">
             <h2 className="text-lg font-bold text-white">Local Anaesthesia Maximum Safe Dose Calculator</h2>
             <p className="text-xs text-slate-400 mt-0.5">Based on Malamed &amp; NBE 2024-2027 recall thresholds.</p>
@@ -349,7 +355,7 @@ export default function VolatileVaultScreen() {
 
       {/* Tab 3: Pederson Calculator */}
       {activeTab === 'pederson' && (
-        <div className="glass-card rounded-2xl sm:rounded-3xl p-6 space-y-6 max-w-2xl mx-auto border border-white/10">
+        <div key="vault-ped" className="glass-card rounded-2xl sm:rounded-3xl p-6 space-y-6 max-w-2xl mx-auto border border-white/10 fluid-panel">
           <div className="border-b border-white/10 pb-3">
             <h2 className="text-lg font-bold text-white">Pederson Third Molar Difficulty Index</h2>
             <p className="text-xs text-slate-400 mt-0.5">Mandibular 3rd molar surgical difficulty rating.</p>
@@ -363,8 +369,8 @@ export default function VolatileVaultScreen() {
                 {[
                   ['Mesioangular', 1],
                   ['Horizontal', 2],
-                  ['Vertical', 2],
-                  ['Distoangular', 3]
+                  ['Vertical', 3],
+                  ['Distoangular', 4]
                 ].map(([label, val]) => (
                   <button
                     key={label}
@@ -447,7 +453,7 @@ export default function VolatileVaultScreen() {
 
       {/* Tab 4: Ceph Analyzer */}
       {activeTab === 'ceph' && (
-        <div className="glass-card rounded-2xl sm:rounded-3xl p-6 space-y-6 max-w-2xl mx-auto border border-white/10">
+        <div key="vault-ceph" className="glass-card rounded-2xl sm:rounded-3xl p-6 space-y-6 max-w-2xl mx-auto border border-white/10 fluid-panel">
           <div className="border-b border-white/10 pb-3">
             <h2 className="text-lg font-bold text-white">Steiner Cephalometric Norm Analyzer</h2>
             <p className="text-xs text-slate-400 mt-0.5">Instant skeletal class calculation from SNA and SNB angles.</p>

@@ -8,8 +8,7 @@ import {
   schedulerMaximumIntervalMiddleware,
   schedulerMonotonicIntervalMiddleware,
   schedulerScheduledDaysMiddleware,
-  schedulerStatsMiddleware,
-  type Rating as TsFsrsRating
+  schedulerStatsMiddleware
 } from 'ts-fsrs';
 import { FSRS6Model, FSRS6_DEFAULT_WEIGHTS } from 'ts-fsrs/models/fsrs-6';
 import { FSRS7Model, FSRS7_DEFAULT_WEIGHTS } from 'ts-fsrs/models/fsrs-7';

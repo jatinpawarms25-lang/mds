@@ -22,8 +22,12 @@ export default function HiddenRulesScreen() {
             >
               <div className="flex justify-between items-center border-b border-white/10 pb-2">
                 <span className="text-[10px] font-bold text-sky-400 uppercase">{rule.group} ({rule.year})</span>
-                <span className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold ${checked ? 'bg-emerald-500 text-white' : 'bg-white/10 text-slate-400'}`}>
-                  {checked ? 'v' : ''}
+                <span className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold shrink-0 ${checked ? 'bg-emerald-500 text-white' : 'bg-white/10 text-slate-400'}`}>
+                  {checked && (
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  )}
                 </span>
               </div>
               <h3 className="text-xs font-bold text-white">{rule.title}</h3>

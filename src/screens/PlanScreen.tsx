@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { STUDY_PLAN_WEEKS } from '../data/studyData';
 import { useSyncCollection } from '../hooks/useSyncStore';
+import { soundFX } from '../utils/audio';
 
 interface CustomSlot {
   time: string;
@@ -30,6 +31,16 @@ export default function PlanScreen() {
   const [pasteJson, setPasteJson] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [scenario, setScenario] = useState<'expected' | 'earliest' | 'latest'>('expected');
+  const editedHoursRef = useRef(false);
+  const editedFocusRef = useRef(false);
+
+  useEffect(() => {
+    if (!editedHoursRef.current) setHoursInput(savedHours);
+  }, [savedHours]);
+
+  useEffect(() => {
+    if (!editedFocusRef.current) setWeakFocus(savedFocus);
+  }, [savedFocus]);
 
   const examDateStr = useMemo(() => {
     const r = settingsRows.find((s) => s.id === 'examDate');
@@ -77,8 +88,11 @@ export default function PlanScreen() {
   };
 
   const generateSmartTimetable = async () => {
+    soundFX.playChime();
     const total = Math.max(2, Math.min(16, Number(hoursInput) || 8));
-    const [wh, wm] = wakeTime.split(':').map((n) => Number(n) || 6);
+    const [rawH, rawM] = wakeTime.split(':').map((n) => Number(n));
+    const wh = Number.isFinite(rawH) ? Math.max(0, Math.min(23, rawH)) : 6;
+    const wm = Number.isFinite(rawM) ? Math.max(0, Math.min(59, rawM)) : 0;
     let curMin = wh * 60 + wm;
     const fmt = (m: number) => {
       const hh = Math.floor((m % 1440) / 60);
@@ -121,7 +135,7 @@ export default function PlanScreen() {
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto fluid-screen">
+    <div className="space-y-6 max-w-6xl mx-auto">
       <div>
         <h1 className="text-3xl font-extrabold text-white tracking-tight">Smart Timetable & 23-Week Plan</h1>
         <p className="text-xs text-slate-400 mt-1">
@@ -160,7 +174,7 @@ export default function PlanScreen() {
               min={2}
               max={16}
               value={hoursInput}
-              onChange={(e) => setHoursInput(Number(e.target.value))}
+              onChange={(e) => { editedHoursRef.current = true; setHoursInput(Number(e.target.value)); }}
               className="w-full bg-white/5 border border-white/10 rounded-xl p-2.5 text-white num-tabular"
             />
           </div>
@@ -178,7 +192,7 @@ export default function PlanScreen() {
             <input
               type="text"
               value={weakFocus}
-              onChange={(e) => setWeakFocus(e.target.value)}
+              onChange={(e) => { editedFocusRef.current = true; setWeakFocus(e.target.value); }}
               placeholder="e.g. Oral Pathology & Dental Materials"
               className="w-full bg-white/5 border border-white/10 rounded-xl p-2.5 text-white"
             />
@@ -188,7 +202,7 @@ export default function PlanScreen() {
         {statusMsg && <p className="text-xs text-emerald-300 font-bold">{statusMsg}</p>}
 
         {customSlots.length > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5 pt-2">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5 pt-2 reveal-pop">
             {customSlots.map((slot, i) => (
               <div key={i} className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 space-y-1 text-xs">
                 <div className="text-[10px] font-mono font-bold text-sky-300 num-tabular">{slot.time}</div>
@@ -222,27 +236,49 @@ export default function PlanScreen() {
       </div>
 
       {/* 3-Scenario Date-Driven 23-Week Roadmap (Part 10) */}
-      <div className="glass-card rounded-3xl p-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-extrabold text-white">Date-Driven 23-Week Reflow (3 Scenarios)</h2>
-          <p className="text-xs text-slate-400">
-            {examDateStr
-              ? `Backwards-scheduled from ${examDateStr} (${scenario} scenario). Final 30 days protect taper (no new topics).`
-              : 'Set your Exam Date in Settings to compute live backwards-scheduled week dates.'}
-          </p>
-        </div>
-        <div className="flex gap-1.5 text-xs">
-          {(['earliest', 'expected', 'latest'] as const).map((sc) => (
-            <button
-              key={sc}
-              onClick={() => setScenario(sc)}
-              className={`px-3 py-1.5 rounded-xl font-bold capitalize ${
-                scenario === sc ? 'bg-sky-500 text-white' : 'bg-white/10 text-slate-300'
-              }`}
-            >
-              {sc === 'earliest' ? 'Earliest (-4w)' : sc === 'latest' ? 'Latest (+4w)' : 'Expected'}
-            </button>
-          ))}
+      <div className="glass-card rounded-3xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-extrabold text-white">Date-Driven 23-Week Reflow (3 Scenarios)</h2>
+            <p className="text-xs text-slate-400">
+              {examDateStr
+                ? `Backwards-scheduled from ${examDateStr} (${scenario} scenario). Final 30 days protect taper (no new topics).`
+                : 'No Exam Date saved yet - pick a planning date on the right or in Settings to see target week dates.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <input
+              type="date"
+              aria-label="Target exam date"
+              value={examDateStr}
+              onChange={(e) => {
+                soundFX.playTap();
+                void putSetting('examDate', { value: e.target.value });
+                setStatusMsg(e.target.value ? `Exam date set to ${e.target.value} - 23-week schedule anchored.` : 'Exam date cleared.');
+              }}
+              className="bg-white/5 border border-white/10 rounded-xl px-2.5 py-1.5 text-white text-xs min-h-[38px]"
+            />
+            {(['earliest', 'expected', 'latest'] as const).map((sc) => (
+              <button
+                key={sc}
+                type="button"
+                onClick={() => {
+                  soundFX.playTap();
+                  setScenario(sc);
+                  if (!examDateStr) {
+                    setStatusMsg(`Selected "${sc}" scenario. Set your Target Exam Date above to compute dated weeks.`);
+                  } else {
+                    setStatusMsg(`Switched 23-week calendar to "${sc}" exam date scenario.`);
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-xl font-bold capitalize apple-press min-h-[38px] ${
+                  scenario === sc ? 'bg-sky-500 text-white' : 'bg-white/10 text-slate-300'
+                }`}
+              >
+                {sc === 'earliest' ? 'Earliest (-4w)' : sc === 'latest' ? 'Latest (+4w)' : 'Expected'}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

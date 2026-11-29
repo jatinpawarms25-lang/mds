@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { SpeakButton } from '../components/SpeakButton';
 import {
   computeCalibrationStats,
   computeGuessExpectedValue,
@@ -6,10 +7,18 @@ import {
   type ConfidenceTag
 } from '../analytics/calibration';
 import { DAILY_QUIZ_POOL } from '../data/questions';
+import { useSyncCollection } from '../hooks/useSyncStore';
+import { buildCardsFromNote } from '../memory/notes';
+import type { CardRecord, NoteRecord } from '../memory/types';
 import { generateUuid, syncEngine } from '../sync/syncEngine';
+import { soundFX } from '../utils/audio';
 import { triggerHaptic } from '../utils/haptics';
 
 export default function DailyQuizScreen() {
+  const { putItem: putNote } = useSyncCollection<NoteRecord>('notes');
+  const { putItem: putCard } = useSyncCollection<CardRecord>('cards');
+  const { putItem: putError } = useSyncCollection<Record<string, unknown>>('errors');
+
   const [idx, setIdx] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [skipped, setSkipped] = useState(false);
@@ -18,15 +27,25 @@ export default function DailyQuizScreen() {
   const [attempts, setAttempts] = useState<CalibrationAttempt[]>([]);
   const [score, setScore] = useState(0);
   const [finished, setFinished] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string>('');
+  const qStartRef = useRef<number>(Date.now());
 
   const q = DAILY_QUIZ_POOL[idx];
   const evInfo = useMemo(() => computeGuessExpectedValue(eliminated), [eliminated]);
   const summary = useMemo(() => computeCalibrationStats(attempts), [attempts]);
 
+  useEffect(() => {
+    qStartRef.current = Date.now();
+    setSavedNotice('');
+  }, [idx, finished]);
+
   const handleSelect = async (optIdx: number) => {
     if (selected !== null || skipped) return;
+    const elapsedMs = Math.max(0, Date.now() - qStartRef.current);
     setSelected(optIdx);
     const isCorrect = optIdx === q.correct;
+    if (isCorrect) soundFX.playChime();
+    else soundFX.playTap();
     triggerHaptic(isCorrect ? 'success' : 'warning');
     setScore((s) => s + (isCorrect ? 4 : -1));
     setAttempts((prev) => [...prev, { confidence, eliminatedCount: eliminated, skipped: false, isCorrect }]);
@@ -38,12 +57,13 @@ export default function DailyQuizScreen() {
       is_correct: isCorrect,
       confidence,
       eliminated_count: eliminated,
-      time_spent_ms: 0
+      time_spent_ms: elapsedMs
     });
   };
 
   const handleSkip = async () => {
     if (selected !== null || skipped) return;
+    const elapsedMs = Math.max(0, Date.now() - qStartRef.current);
     triggerHaptic('light');
     setSkipped(true);
     setAttempts((prev) => [...prev, { confidence, eliminatedCount: eliminated, skipped: true, isCorrect: false }]);
@@ -55,8 +75,48 @@ export default function DailyQuizScreen() {
       skipped: true,
       confidence,
       eliminated_count: eliminated,
-      time_spent_ms: 0
+      time_spent_ms: elapsedMs
     });
+  };
+
+  const handleSaveToMemory = async () => {
+    soundFX.playChime();
+    triggerHaptic('success');
+    const nowIso = new Date().toISOString();
+    const note: NoteRecord = {
+      id: generateUuid(),
+      deck: q.subject,
+      noteType: 'basic',
+      front: `${q.subject}\n\n${q.question}`,
+      back: `${q.options[q.correct]}\n\n${q.explanation}`,
+      tags: [q.subject, 'daily-quiz'],
+      sourceRef: 'ApexMDS Daily Diagnostic Quiz',
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    const cards = buildCardsFromNote(note, nowIso);
+    await putNote(note.id, note);
+    for (const c of cards) await putCard(c.id, c);
+    setSavedNotice('Added to FSRS Memory Queue!');
+  };
+
+  const handleLogQuizMistake = async () => {
+    soundFX.playTap();
+    triggerHaptic('warning');
+    const id = generateUuid();
+    await putError(id, {
+      id,
+      subject: q.subject,
+      topic: q.question,
+      whatWentWrong: selected !== null && selected !== q.correct ? `Picked ${q.options[selected]}` : 'Skipped / unsure',
+      reason: confidence === 'guess' ? 'Trap Option' : 'Knowledge Deficit',
+      correctFact: `${q.options[q.correct]} - ${q.explanation}`,
+      reference: 'ApexMDS Daily Diagnostic Quiz',
+      reviewDay: 2,
+      isVolatile: true,
+      date: new Date().toISOString().slice(0, 10)
+    });
+    setSavedNotice('Saved to Systematic Mistake Log (+2/+7/+21d)!');
   };
 
   const handleNext = async () => {
@@ -88,12 +148,19 @@ export default function DailyQuizScreen() {
       </div>
 
       {!finished ? (
-        <div className="solid-clinical-card rounded-3xl p-6 space-y-4">
-          <div className="flex justify-between text-xs">
+        <div key={q.id} className="solid-clinical-card rounded-3xl p-6 space-y-4 fluid-panel">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-sky-400 font-bold">Q{idx + 1} / {DAILY_QUIZ_POOL.length} - {q.subject}</span>
-            <span className="font-mono text-white">Score: {score}</span>
+            <div className="flex items-center gap-2">
+              <SpeakButton
+                id={`dq-${q.id}`}
+                text={`${q.subject}. ${q.question}. Options: ${q.options.join(', ')}${selected !== null || skipped ? `. Correct answer: ${q.options[q.correct]}. ${q.explanation}` : ''}`}
+                label="Read Q"
+              />
+              <span className="font-mono text-white">Score: {score}</span>
+            </div>
           </div>
-          <div className="text-sm font-semibold text-white">{q.question}</div>
+          <div className="font-semibold text-white question-stem">{q.question}</div>
 
           {/* Pre-answer Confidence & Elimination Calibration */}
           <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2 text-xs">
@@ -154,7 +221,7 @@ export default function DailyQuizScreen() {
                 <button
                   key={oIdx}
                   onClick={() => void handleSelect(oIdx)}
-                  className={`w-full p-3.5 rounded-2xl border text-left text-xs ${cls}`}
+                  className={`w-full p-3.5 rounded-2xl border text-left text-xs apple-press ${cls}`}
                 >
                   {String.fromCharCode(65 + oIdx)}. {opt}
                 </button>
@@ -162,11 +229,20 @@ export default function DailyQuizScreen() {
             })}
           </div>
           {(selected !== null || skipped) && (
-            <div className="p-4 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-xs text-sky-200 space-y-2">
+            <div className="p-4 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-xs text-sky-200 space-y-2.5 reveal-pop">
               <p>{q.explanation}</p>
-              <button onClick={() => void handleNext()} className="px-4 py-2 rounded-xl bg-sky-500 text-white font-bold">
-                {idx + 1 < DAILY_QUIZ_POOL.length ? 'Next Question' : 'Finish Quiz'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button onClick={() => void handleNext()} className="px-4 py-2 rounded-xl bg-sky-500 text-white font-bold apple-press">
+                  {idx + 1 < DAILY_QUIZ_POOL.length ? 'Next Question' : 'Finish Quiz'}
+                </button>
+                <button onClick={() => void handleSaveToMemory()} className="px-3 py-2 rounded-xl bg-white/10 text-sky-300 font-bold apple-press">
+                  + FSRS Card
+                </button>
+                <button onClick={() => void handleLogQuizMistake()} className="px-3 py-2 rounded-xl bg-amber-500/20 text-amber-300 font-bold apple-press">
+                  + Mistake Log
+                </button>
+                {savedNotice && <span className="text-emerald-300 font-bold">{savedNotice}</span>}
+              </div>
             </div>
           )}
         </div>

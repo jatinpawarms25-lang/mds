@@ -118,7 +118,7 @@ export default function ErrorLogScreen() {
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto fluid-screen">
+    <div className="space-y-6 max-w-6xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Systematic Mistake Journal</h1>
@@ -167,7 +167,7 @@ export default function ErrorLogScreen() {
 
       {/* Retest Active Drill Modal */}
       {retestIdx !== null && errors[retestIdx] && (
-        <div className="glass-card rounded-2xl sm:rounded-3xl p-6 border border-sky-400/40 bg-black/60 space-y-4">
+        <div className="solid-clinical-card rounded-2xl sm:rounded-3xl p-6 border border-sky-400/40 space-y-4 reveal-pop">
           <div className="flex items-center justify-between text-xs text-slate-400 border-b border-white/10 pb-2">
             <span className="font-bold text-sky-400">Failed Question Retest ({retestIdx + 1} of {errors.length})</span>
             <button type="button" onClick={() => setRetestIdx(null)} className="text-slate-400 hover:text-white">Exit Drill</button>

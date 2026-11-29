@@ -6,8 +6,9 @@ import { useSyncCollection, useSyncStatus } from './hooks/useSyncStore';
 import type { CardRecord } from './memory/types';
 import type { ScreenId } from './screens/TodayScreen';
 import { syncEngine } from './sync/syncEngine';
-import { soundFX } from './utils/audio';
-import { triggerHaptic } from './utils/haptics';
+import { ambientAudio, soundFX, speechFX } from './utils/audio';
+import { setHapticsEnabled, triggerHaptic } from './utils/haptics';
+import { dispatchDroppedDeckFile } from './utils/importBridge';
 
 const TodayScreen = lazy(() => import('./screens/TodayScreen'));
 const DailyQuizScreen = lazy(() => import('./screens/DailyQuizScreen'));
@@ -141,14 +142,42 @@ const SIMPLE_SCREENS: Record<Exclude<ScreenId, 'dashboard'>, LazyExoticComponent
   pdf_report: PdfReportScreen
 };
 
-type ThemeMode = 'dark' | 'light' | 'system';
+type ThemeMode = 'dark' | 'oled' | 'light' | 'system';
 
 export default function App() {
   const [activeScreen, setActiveScreen] = useState<ScreenId>('dashboard');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerClosing, setDrawerClosing] = useState(false);
   const [drawerQuery, setDrawerQuery] = useState('');
   const [cmdOpen, setCmdOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
+  const drawerCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const openDrawer = useCallback(() => {
+    if (drawerCloseTimerRef.current) {
+      clearTimeout(drawerCloseTimerRef.current);
+      drawerCloseTimerRef.current = null;
+    }
+    setDrawerClosing(false);
+    setDrawerOpen(true);
+  }, []);
+
+  const closeDrawer = useCallback(() => {
+    if (!drawerOpen || drawerClosing) return;
+    setDrawerClosing(true);
+    drawerCloseTimerRef.current = setTimeout(() => {
+      setDrawerOpen(false);
+      setDrawerClosing(false);
+      setDrawerQuery('');
+      drawerCloseTimerRef.current = null;
+    }, 200);
+  }, [drawerOpen, drawerClosing]);
+
+  useEffect(() => {
+    return () => {
+      if (drawerCloseTimerRef.current) clearTimeout(drawerCloseTimerRef.current);
+    };
+  }, []);
 
   const syncInfo = useSyncStatus();
   const { items: settingsRows, putItem: putSetting } = useSyncCollection<{ value: unknown }>('settings');
@@ -166,8 +195,42 @@ export default function App() {
   const themeMode = useMemo<ThemeMode>(() => {
     const found = settingsRows.find((r) => r.id === 'theme');
     const v = found?.data?.value;
-    if (v === 'light' || v === 'dark' || v === 'system') return v;
+    if (v === 'light' || v === 'dark' || v === 'oled' || v === 'system') return v;
     return 'dark';
+  }, [settingsRows]);
+
+  const questionFontSize = useMemo<number>(() => {
+    const found = settingsRows.find((r) => r.id === 'fontSize');
+    const parsed = Number(found?.data?.value);
+    if (Number.isFinite(parsed) && parsed >= 13 && parsed <= 22) return parsed;
+    return 15;
+  }, [settingsRows]);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--question-font-size', `${questionFontSize}px`);
+  }, [questionFontSize]);
+
+  useEffect(() => {
+    const soundRow = settingsRows.find((r) => r.id === 'soundEnabled');
+    if (soundRow && soundRow.data?.value !== undefined) {
+      soundFX.setEnabled(Boolean(soundRow.data.value));
+    }
+    const hapticsRow = settingsRows.find((r) => r.id === 'disableHaptics');
+    if (hapticsRow && hapticsRow.data?.value !== undefined) {
+      setHapticsEnabled(!Boolean(hapticsRow.data.value));
+    }
+    const rateRow = settingsRows.find((r) => r.id === 'speechRate');
+    if (rateRow && rateRow.data?.value !== undefined) {
+      speechFX.setRate(Number(rateRow.data.value));
+    }
+    const autoRow = settingsRows.find((r) => r.id === 'speechAutoRead');
+    if (autoRow && autoRow.data?.value !== undefined) {
+      speechFX.setAutoRead(Boolean(autoRow.data.value));
+    }
+    const volRow = settingsRows.find((r) => r.id === 'ambientVolume');
+    if (volRow && volRow.data?.value !== undefined) {
+      ambientAudio.setVolume(Number(volRow.data.value));
+    }
   }, [settingsRows]);
 
   const glassQuality = useMemo<'auto' | 'high' | 'low'>(() => {
@@ -207,7 +270,7 @@ export default function App() {
 
   useEffect(() => {
     const applyTheme = () => {
-      let resolved: 'dark' | 'light' = themeMode === 'light' ? 'light' : 'dark';
+      let resolved: 'dark' | 'oled' | 'light' = themeMode === 'light' ? 'light' : themeMode === 'oled' ? 'oled' : 'dark';
       if (themeMode === 'system' && typeof window !== 'undefined' && window.matchMedia) {
         resolved = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
       }
@@ -222,13 +285,21 @@ export default function App() {
   }, [themeMode]);
 
   const navigate = useCallback((id: ScreenId) => {
+    speechFX.stop();
     soundFX.playTap();
     triggerHaptic('light');
+    if (drawerCloseTimerRef.current) {
+      clearTimeout(drawerCloseTimerRef.current);
+      drawerCloseTimerRef.current = null;
+    }
     setActiveScreen(id);
     setDrawerOpen(false);
+    setDrawerClosing(false);
     setDrawerQuery('');
     setCmdOpen(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
   }, []);
 
   useEffect(() => {
@@ -258,12 +329,12 @@ export default function App() {
       }
       if (e.key === 'Escape') {
         setCmdOpen(false);
-        setDrawerOpen(false);
+        closeDrawer();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [navigate]);
+  }, [navigate, closeDrawer]);
 
   // Global Drag-and-Drop listener for .apkg and .csv flashcard decks
   useEffect(() => {
@@ -277,7 +348,9 @@ export default function App() {
       const files = e.dataTransfer?.files;
       if (files && files.length > 0) {
         const file = files[0];
-        if (file.name.endsWith('.apkg') || file.name.endsWith('.csv')) {
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith('.apkg') || lower.endsWith('.csv')) {
+          dispatchDroppedDeckFile(file);
           navigate('memory');
           soundFX.playChime();
         }
@@ -303,7 +376,8 @@ export default function App() {
 
   const cycleTheme = () => {
     triggerHaptic('light');
-    const next: ThemeMode = themeMode === 'dark' ? 'light' : themeMode === 'light' ? 'system' : 'dark';
+    const next: ThemeMode =
+      themeMode === 'dark' ? 'light' : themeMode === 'light' ? 'oled' : themeMode === 'oled' ? 'system' : 'dark';
     void putSetting('theme', { value: next });
   };
 
@@ -379,20 +453,33 @@ export default function App() {
       {/* Mobile Slide-Out Navigation Drawer (< 1024px) */}
       {drawerOpen && (
         <div
-          className="lg:hidden fixed inset-0 z-50 drawer-scrim"
-          onClick={() => { setDrawerOpen(false); setDrawerQuery(''); }}
+          className={`lg:hidden fixed inset-0 z-50 ${drawerClosing ? 'drawer-scrim-out' : 'drawer-scrim'}`}
+          onClick={closeDrawer}
           role="presentation"
         >
           <nav
             ref={drawerRef}
-            className="drawer-panel w-[280px] max-w-[85vw] h-full glass-sidebar flex flex-col"
+            className={`${drawerClosing ? 'drawer-panel-out' : 'drawer-panel'} w-[285px] max-w-[85vw] h-full glass-drawer-surface flex flex-col`}
             onClick={(e) => e.stopPropagation()}
             aria-label="Navigation drawer"
           >
             {/* Drawer Header */}
-            <div className="px-4 pt-5 pb-3 border-b border-white/10 shrink-0">
-              <div className="text-xs font-bold uppercase tracking-widest text-sky-400">ApexMDS</div>
-              <div className="text-sm font-extrabold text-white">Liquid Glass Edition</div>
+            <div className="px-4 pt-5 pb-3 border-b border-white/10 shrink-0 flex items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold uppercase tracking-widest text-sky-400">ApexMDS</div>
+                <div className="text-sm font-extrabold text-white">Liquid Glass Edition</div>
+              </div>
+              <button
+                type="button"
+                onClick={closeDrawer}
+                aria-label="Close navigation menu"
+                className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 flex items-center justify-center font-bold text-sm apple-press"
+              >
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
             </div>
 
             {/* Quick Filter Search */}
@@ -408,7 +495,7 @@ export default function App() {
             </div>
 
             {/* Navigation Items */}
-            <div className="flex-1 overflow-y-auto px-3 pb-4 space-y-4 overscroll-contain">
+            <div className="flex-1 overflow-y-auto px-3 pb-24 space-y-4 overscroll-contain">
               {(['Core', 'Practice', 'Strategy', 'System'] as const).map((group) => {
                 const groupItems = filteredDrawer.filter((i) => i.group === group);
                 if (groupItems.length === 0) return null;
@@ -461,7 +548,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 triggerHaptic('light');
-                setDrawerOpen(true);
+                openDrawer();
               }}
               aria-label="Open navigation menu"
               className="w-11 h-11 flex items-center justify-center rounded-xl hover:bg-white/5 active:scale-95 transition-transform shrink-0"
@@ -483,23 +570,34 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             <SyncStatusChip info={syncInfo} onClick={() => navigate('settings')} />
             <button
-              onClick={cycleTheme}
-              title="Switch Theme (Dark / Light / System)"
-              className="px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-slate-200 apple-press"
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              title="Open Power Command Palette (Cmd+K)"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-slate-300 apple-press"
             >
-              {themeMode === 'dark' ? 'Dark' : themeMode === 'light' ? 'Light' : 'Auto'}
+              <span>Search</span>
+              <kbd className="font-mono text-[10px] text-slate-400">Cmd+K</kbd>
             </button>
             <button
+              type="button"
+              onClick={cycleTheme}
+              title="Switch Theme (Dark / Light / OLED / System)"
+              className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-slate-200 apple-press"
+            >
+              {themeMode === 'dark' ? 'Dark' : themeMode === 'light' ? 'Light' : themeMode === 'oled' ? 'OLED' : 'Auto'}
+            </button>
+            <button
+              type="button"
               onClick={() => void syncEngine.syncNow()}
               title="Sync Now"
-              className="hidden sm:inline-flex px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-sky-400 apple-press"
+              className="hidden sm:inline-flex items-center justify-center px-3.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-sky-400 apple-press"
             >
               Sync
             </button>
           </div>
         </header>
 
-        <main className="flex-1 p-3 md:p-6 pb-24 lg:pb-16">
+        <main className="flex-1 p-3 md:p-6 pb-28 lg:pb-20">
           <Suspense
             fallback={
               <div className="glass-card rounded-3xl p-8 max-w-xl mx-auto text-center space-y-2 fluid-screen">
@@ -538,7 +636,8 @@ export default function App() {
                 onClick={() => {
                   triggerHaptic('light');
                   if (isMenu) {
-                    setDrawerOpen((v) => !v);
+                    if (drawerOpen) closeDrawer();
+                    else openDrawer();
                   } else {
                     navigate(tab.id as ScreenId);
                   }

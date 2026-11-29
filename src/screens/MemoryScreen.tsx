@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type TouchEvent } from 'react';
+import { SpeakButton } from '../components/SpeakButton';
 import { DEFAULT_CONTENT_PACK } from '../data/contentPack';
 import { useSyncCollection } from '../hooks/useSyncStore';
 import { exportNotesToApkgZip, importNotesFromApkgZip } from '../memory/apkg';
@@ -10,11 +11,25 @@ import { balanceIntervalLoad, optimizeFsrsParameters, simulateWorkload, type Opt
 import type { CardRecord, DeckOptions, NoteRecord, NoteType, Rating, SchedulerKind } from '../memory/types';
 import { getAllEvents } from '../sync/db';
 import { generateUuid, syncEngine } from '../sync/syncEngine';
-import { soundFX } from '../utils/audio';
+import { soundFX, speechFX } from '../utils/audio';
 import { triggerHaptic } from '../utils/haptics';
+import { subscribeDroppedDeckFile } from '../utils/importBridge';
+
+function renderInlineBold(text: string) {
+  if (!text || !text.includes('**')) return text;
+  const segs = text.split(/(\*\*.*?\*\*)/g);
+  return segs.map((seg, i) => {
+    const bold = seg.match(/^\*\*(.+)\*\*$/);
+    if (bold) {
+      return <strong key={i} className="font-extrabold text-sky-300">{bold[1]}</strong>;
+    }
+    return seg;
+  });
+}
 
 function renderClozeText(text: string, showAnswer: boolean) {
-  if (!text || !text.includes('{{c')) return text;
+  if (!text) return text;
+  if (!text.includes('{{c')) return renderInlineBold(text);
   const parts = text.split(/(\{\{c\d+::.*?\}\})/g);
   return (
     <>
@@ -31,11 +46,11 @@ function renderClozeText(text: string, showAnswer: boolean) {
           }
           return (
             <span key={idx} className="inline-block px-2 py-0.5 mx-1 rounded bg-emerald-500/30 text-emerald-300 font-bold border border-emerald-400/50">
-              {answer}
+              {renderInlineBold(answer)}
             </span>
           );
         }
-        return part;
+        return <span key={idx}>{renderInlineBold(part)}</span>;
       })}
     </>
   );
@@ -85,10 +100,21 @@ export default function MemoryScreen() {
   const activeCard = queue.ordered[0] || null;
   const preview = useMemo(() => (activeCard ? previewCard(activeCard, new Date(), options) : null), [activeCard, options]);
 
+  const [autoVoice, setAutoVoice] = useState<boolean>(() => speechFX.getAutoRead());
+
   useEffect(() => {
     cardShownAtRef.current = Date.now();
     setShowAnswer(false);
+    speechFX.stop();
   }, [activeCard?.id]);
+
+  useEffect(() => {
+    if (tab !== 'review' || !activeCard || !autoVoice) return;
+    const text = showAnswer
+      ? `Answer: ${activeCard.back}`
+      : activeCard.front;
+    speechFX.speak(`mem-auto-${activeCard.id}-${showAnswer ? 'b' : 'f'}`, text, showAnswer);
+  }, [tab, activeCard?.id, showAnswer, autoVoice]);
 
   const handleRate = async (rating: Rating) => {
     if (!activeCard) return;
@@ -255,9 +281,7 @@ export default function MemoryScreen() {
     URL.revokeObjectURL(url);
   };
 
-  const handleImportCsv = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const importCsvFile = async (file: File) => {
     const text = await file.text();
     const parsed = importNotesFromCsv(text);
     const nowIso = new Date().toISOString();
@@ -282,6 +306,12 @@ export default function MemoryScreen() {
       }
     }
     setStatusMsg(`Imported ${parsed.length} notes (${cardCount} cards) from CSV.`);
+  };
+
+  const handleImportCsv = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await importCsvFile(file);
     e.target.value = '';
   };
 
@@ -296,9 +326,7 @@ export default function MemoryScreen() {
     URL.revokeObjectURL(url);
   };
 
-  const handleImportApkg = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const importApkgFile = async (file: File) => {
     try {
       const buf = new Uint8Array(await file.arrayBuffer());
       const payload = importNotesFromApkgZip(buf);
@@ -318,8 +346,25 @@ export default function MemoryScreen() {
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : '.apkg import failed');
     }
+  };
+
+  const handleImportApkg = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await importApkgFile(file);
     e.target.value = '';
   };
+
+  useEffect(() => {
+    return subscribeDroppedDeckFile((file) => {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.apkg')) {
+        void importApkgFile(file);
+      } else if (lower.endsWith('.csv')) {
+        void importCsvFile(file);
+      }
+    });
+  }, []);
 
   const handleUnburyAll = async () => {
     const nowIso = new Date().toISOString();
@@ -456,9 +501,10 @@ export default function MemoryScreen() {
 
       {/* TAB 1: REVIEW */}
       {tab === 'review' && (
-        <div className="space-y-4">
+        <div key="tab-review" className="space-y-4 fluid-panel">
           {activeCard && preview ? (
             <div
+              key={activeCard.id}
               onTouchStart={handleTouchStart}
               onTouchMove={handleTouchMove}
               onTouchEnd={handleTouchEnd}
@@ -470,7 +516,7 @@ export default function MemoryScreen() {
                     : undefined,
                 transition: touchDelta.x === 0 && touchDelta.y === 0 ? 'transform 0.22s ease' : 'none'
               }}
-              className="glass-card relative p-6 md:p-8 space-y-6 select-none touch-pan-y"
+              className="solid-clinical-card relative p-6 md:p-8 space-y-6 select-none touch-pan-y fluid-panel"
             >
               {swipeAction && (
                 <div className={`absolute top-4 right-4 z-20 px-3 py-1 rounded-full border text-[11px] font-black uppercase tracking-wider shadow-lg ${swipeAction.color}`}>
@@ -483,10 +529,33 @@ export default function MemoryScreen() {
                   <span className="uppercase font-mono text-[10px]">{activeCard.state}</span>
                   {activeCard.isLeech && <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-bold">Leech ({activeCard.lapses} lapses)</span>}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <SpeakButton
+                    id={`mem-${activeCard.id}`}
+                    text={showAnswer ? `${activeCard.front}. Answer: ${activeCard.back}` : activeCard.front}
+                    revealCloze={showAnswer}
+                    label={showAnswer ? 'Read Answer' : 'Read Card'}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !autoVoice;
+                      setAutoVoice(next);
+                      speechFX.setAutoRead(next);
+                      soundFX.playTap();
+                    }}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border min-h-[34px] transition-all ${
+                      autoVoice
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                        : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10'
+                    }`}
+                    title="Automatically speak new flashcards & answers"
+                  >
+                    {autoVoice ? 'Auto-Voice ON' : 'Auto-Voice'}
+                  </button>
                   <button
                     onClick={() => void putCard(activeCard.id, { ...activeCard, suspended: true, updatedAt: new Date().toISOString() })}
-                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300"
+                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 min-h-[34px]"
                   >
                     Suspend
                   </button>
@@ -514,11 +583,17 @@ export default function MemoryScreen() {
                     })}
                   </div>
                 )}
-                <div className="text-base md:text-lg font-bold text-white whitespace-pre-wrap leading-relaxed">
+                <div
+                  className="font-bold text-white whitespace-pre-wrap leading-relaxed"
+                  style={{ fontSize: 'calc(var(--question-font-size, 15px) + 2px)' }}
+                >
                   {renderClozeText(activeCard.front, showAnswer)}
                 </div>
                 {showAnswer && (
-                  <div className="pt-4 border-t border-white/10 text-sm md:text-base text-emerald-300 whitespace-pre-wrap leading-relaxed">
+                  <div
+                    className="pt-4 border-t border-white/10 text-emerald-300 whitespace-pre-wrap leading-relaxed reveal-pop"
+                    style={{ fontSize: 'var(--question-font-size, 15px)' }}
+                  >
                     {renderClozeText(activeCard.back, true)}
                   </div>
                 )}
@@ -535,7 +610,7 @@ export default function MemoryScreen() {
                   Show Answer (Space or Tap)
                 </button>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 reveal-pop">
                   {([
                     [1, '1 Again', 'var(--mem-again)', preview[1].intervalLabel],
                     [2, '2 Hard', 'var(--mem-hard)', preview[2].intervalLabel],
@@ -582,7 +657,7 @@ export default function MemoryScreen() {
 
       {/* TAB 2: ADD NOTE */}
       {tab === 'add' && (
-        <form onSubmit={(e) => void handleAddNote(e)} className="glass-card rounded-3xl p-6 space-y-4 text-xs">
+        <form key="tab-add" onSubmit={(e) => void handleAddNote(e)} className="glass-card rounded-3xl p-6 space-y-4 text-xs fluid-panel">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="text-slate-300 font-bold block mb-1">Note Type</label>
@@ -639,7 +714,7 @@ export default function MemoryScreen() {
 
       {/* TAB 3: BROWSE */}
       {tab === 'browse' && (
-        <div className="space-y-3 text-xs">
+        <div key="tab-browse" className="space-y-3 text-xs fluid-panel">
           <input
             type="text"
             value={searchQuery}
@@ -680,7 +755,7 @@ export default function MemoryScreen() {
 
       {/* TAB 4: STATS & CSV */}
       {tab === 'stats' && (
-        <div className="space-y-4 text-xs">
+        <div key="tab-stats" className="space-y-4 text-xs fluid-panel">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="glass-card rounded-2xl p-4">
               <div className="text-slate-400">Total Cards</div>
@@ -756,7 +831,7 @@ export default function MemoryScreen() {
 
       {/* TAB 5: OPTIONS */}
       {tab === 'options' && (
-        <div className="glass-card rounded-3xl p-6 space-y-4 text-xs">
+        <div key="tab-options" className="glass-card rounded-3xl p-6 space-y-4 text-xs fluid-panel">
           <h3 className="text-sm font-bold text-white">Scheduler Preset (Synced)</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>

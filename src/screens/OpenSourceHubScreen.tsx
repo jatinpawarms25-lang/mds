@@ -12,6 +12,7 @@ import { useSyncCollection } from '../hooks/useSyncStore';
 import { buildCardsFromNote } from '../memory/notes';
 import type { CardRecord, NoteRecord } from '../memory/types';
 import { generateUuid } from '../sync/syncEngine';
+import { soundFX } from '../utils/audio';
 
 type HubTab = 'studylocus' | 'dentistry_qa' | 'mockguru' | 'anatomy_3d' | 'smriti_notes';
 
@@ -59,7 +60,7 @@ export default function OpenSourceHubScreen() {
   const [activeNode, setActiveNode] = useState<AnatomyStructureNode>(AJAYNXT_HEAD_NECK_3D_NODES[0]);
 
   const sortedMocks = useMemo(
-    () => [...mocks].sort((a, b) => a.data.date.localeCompare(b.data.date)),
+    () => [...mocks].sort((a, b) => (a.data?.date || '').localeCompare(b.data?.date || '')),
     [mocks]
   );
 
@@ -114,7 +115,7 @@ export default function OpenSourceHubScreen() {
   const curMg = mgPool[mgIdx] || mgPool[0];
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto fluid-screen">
+    <div className="space-y-6 max-w-6xl mx-auto">
       <div>
         <h1 className="text-3xl font-extrabold text-white tracking-tight">Open-Source Repo Hub (7 Integrated Modules)</h1>
         <p className="text-xs text-slate-400 mt-1">
@@ -152,7 +153,7 @@ export default function OpenSourceHubScreen() {
 
       {/* 1. SvalTech/studylocus */}
       {tab === 'studylocus' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div key="hub-studylocus" className="grid grid-cols-1 md:grid-cols-2 gap-6 fluid-panel">
           <div className="glass-card rounded-3xl p-6 space-y-4 text-center">
             <div className="flex justify-between items-center text-xs text-slate-400">
               <span className="font-bold text-sky-400 uppercase">SvalTech/studylocus Pomodoro</span>
@@ -221,7 +222,7 @@ export default function OpenSourceHubScreen() {
 
       {/* 2. Tuminha/llm-evaluation-for-dentistry */}
       {tab === 'dentistry_qa' && (
-        <div className="glass-card rounded-3xl p-6 space-y-4 text-xs">
+        <div key="hub-dentistry" className="glass-card rounded-3xl p-6 space-y-4 text-xs fluid-panel">
           <div className="flex flex-wrap justify-between items-center gap-2 border-b border-white/10 pb-3">
             <div>
               <span className="text-[10px] font-bold uppercase text-sky-400">
@@ -246,7 +247,11 @@ export default function OpenSourceHubScreen() {
               return (
                 <button
                   key={oIdx}
-                  onClick={() => setQaSelected(oIdx)}
+                  onClick={() => {
+                    setQaSelected(oIdx);
+                    if (oIdx === curQa.correctIdx) soundFX.playChime();
+                    else soundFX.playTap();
+                  }}
                   className={`w-full p-3.5 rounded-2xl border text-left ${cls} apple-press`}
                 >
                   {String.fromCharCode(65 + oIdx)}. {opt}
@@ -256,7 +261,7 @@ export default function OpenSourceHubScreen() {
           </div>
 
           {qaSelected !== null && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 reveal-pop">
               <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-1">
                 <div className="font-extrabold text-emerald-300">Rubric: Must Include</div>
                 {curQa.mustInclude.map((m, i) => (
@@ -288,7 +293,7 @@ export default function OpenSourceHubScreen() {
 
       {/* 3. medmcqa/medmcqa + rrjanbiah/mockguru */}
       {tab === 'mockguru' && (
-        <div className="space-y-4 text-xs">
+        <div key="hub-mockguru" className="space-y-4 text-xs fluid-panel">
           <div className="glass-card rounded-3xl p-6 space-y-4">
             <div className="flex flex-wrap justify-between items-center gap-2 border-b border-white/10 pb-3">
               <div>
@@ -318,7 +323,11 @@ export default function OpenSourceHubScreen() {
                 return (
                   <button
                     key={idx}
-                    onClick={() => setMgAns(oneBased)}
+                    onClick={() => {
+                      setMgAns(oneBased);
+                      if (oneBased === curMg.cop) soundFX.playChime();
+                      else soundFX.playTap();
+                    }}
                     className={`p-3 rounded-2xl border text-left ${cls} apple-press`}
                   >
                     {String.fromCharCode(65 + idx)}. {opt}
@@ -328,17 +337,45 @@ export default function OpenSourceHubScreen() {
             </div>
 
             {mgAns !== null && (
-              <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-sky-200 space-y-2">
+              <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-sky-200 space-y-2 reveal-pop">
                 <div><strong>Explanation:</strong> {curMg.exp}</div>
-                <button
-                  onClick={() => {
-                    setMgIdx((p) => (p + 1) % mgPool.length);
-                    setMgAns(null);
-                  }}
-                  className="px-4 py-1.5 rounded-xl bg-sky-500 text-white font-bold"
-                >
-                  Next Question
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => {
+                      soundFX.playTap();
+                      setMgIdx((p) => (p + 1) % mgPool.length);
+                      setMgAns(null);
+                    }}
+                    className="px-4 py-1.5 rounded-xl bg-sky-500 text-white font-bold apple-press"
+                  >
+                    Next Question
+                  </button>
+                  <button
+                    onClick={async () => {
+                      soundFX.playChime();
+                      const nowIso = new Date().toISOString();
+                      const opts = [curMg.opa, curMg.opb, curMg.opc, curMg.opd];
+                      const note: NoteRecord = {
+                        id: generateUuid(),
+                        deck: curMg.subject_name || 'Open-Source Hub',
+                        noteType: 'basic',
+                        front: curMg.question,
+                        back: `${opts[curMg.cop - 1] || ''}\n\n${curMg.exp}`,
+                        tags: [curMg.subject_name, curMg.topic_name, 'medmcqa'].filter(Boolean),
+                        sourceRef: 'MedMCQA / Mockguru Hub',
+                        createdAt: nowIso,
+                        updatedAt: nowIso
+                      };
+                      const cards = buildCardsFromNote(note, nowIso);
+                      await putNote(note.id, note);
+                      for (const c of cards) await putCard(c.id, c);
+                      setStatusMsg('Saved MedMCQA question into FSRS Memory Queue!');
+                    }}
+                    className="px-4 py-1.5 rounded-xl bg-white/10 text-sky-300 font-bold apple-press"
+                  >
+                    + FSRS Card
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -373,7 +410,7 @@ export default function OpenSourceHubScreen() {
 
       {/* 4. ajaynxt/body 3D Anatomy & Mnemonics */}
       {tab === 'anatomy_3d' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+        <div key="hub-anatomy" className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs fluid-panel">
           <div className="glass-card rounded-3xl p-6 space-y-3">
             <div className="text-xs font-bold text-sky-400 uppercase">ajaynxt/body - Interactive Cranial Base & Deep Spaces</div>
             <div className="relative w-full h-72 rounded-2xl bg-slate-950/90 border border-white/15 overflow-hidden flex items-center justify-center">
@@ -425,7 +462,7 @@ export default function OpenSourceHubScreen() {
 
       {/* 5. kingxjayant/smriti + manjunath5496/Study-Material */}
       {tab === 'smriti_notes' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <div key="hub-smriti" className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs fluid-panel">
           {SMRITI_AND_STUDY_MATERIAL_PACKS.map((pack) => (
             <div key={pack.id} className="glass-card rounded-3xl p-6 space-y-3 flex flex-col justify-between">
               <div className="space-y-2">

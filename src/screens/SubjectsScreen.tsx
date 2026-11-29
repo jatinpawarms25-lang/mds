@@ -59,7 +59,7 @@ export default function SubjectsScreen() {
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto fluid-screen">
+    <div className="space-y-6 max-w-6xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">17 BDS Subjects</h1>

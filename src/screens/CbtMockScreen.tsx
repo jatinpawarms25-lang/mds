@@ -41,6 +41,16 @@ export default function CbtMockScreen() {
   const [scratchNotes, setScratchNotes] = useState('');
   const [qElapsed, setQElapsed] = useState(0);
   const [showPalette, setShowPalette] = useState(false);
+  const [cbtSummary, setCbtSummary] = useState<{
+    pAC: number;
+    pAW: number;
+    pAU: number;
+    pBC: number;
+    pBW: number;
+    pBU: number;
+    totalScore: number;
+    accuracy: number;
+  } | null>(null);
 
   const toggleStrikeOption = (e: React.MouseEvent, qId: string, oIdx: number) => {
     e.preventDefault();
@@ -166,7 +176,12 @@ export default function CbtMockScreen() {
       if (answers[item.id] === item.correct) pBC++;
       else if (answers[item.id] !== undefined) pBW++;
     });
+    const pAU = CBT_PART_A_MOCK_QUESTIONS.length - pAC - pAW;
+    const pBU = CBT_PART_B_MOCK_QUESTIONS.length - pBC - pBW;
+    const attempted = pAC + pBC + pAW + pBW;
+    const accuracy = attempted > 0 ? Math.round(((pAC + pBC) / attempted) * 1000) / 10 : 0;
     const totalScore = (pAC + pBC) * 4 - (pAW + pBW);
+    setCbtSummary({ pAC, pAW, pAU, pBC, pBW, pBU, totalScore, accuracy });
     const id = generateUuid();
     await putItem(id, {
       id,
@@ -174,17 +189,52 @@ export default function CbtMockScreen() {
       source: 'CBT Simulator Session',
       partA_C: pAC,
       partA_W: pAW,
-      partA_U: CBT_PART_A_MOCK_QUESTIONS.length - pAC - pAW,
+      partA_U: pAU,
       partB_C: pBC,
       partB_W: pBW,
-      partB_U: CBT_PART_B_MOCK_QUESTIONS.length - pBC - pBW,
+      partB_U: pBU,
       totalScore,
-      accuracy: 0
+      accuracy
+    });
+    await syncEngine.logImmutableEvent('study_sessions', {
+      started_at: new Date().toISOString(),
+      ended_at: new Date().toISOString(),
+      duration_ms: Math.max(0, (75 * 60 - timerA + (105 * 60 - timerB)) * 1000),
+      subject: 'CBT Simulator',
+      kind: 'cbt_mock',
+      payload: { totalScore, accuracy }
     });
   };
 
+  useEffect(() => {
+    if (!cbtActive) return;
+    const qCurList = cbtPart === 'A' ? CBT_PART_A_MOCK_QUESTIONS : CBT_PART_B_MOCK_QUESTIONS;
+    const qCur = qCurList[idx] || qCurList[0];
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) return;
+      if (e.key === 'ArrowRight') {
+        setIdx((p) => Math.min(qCurList.length - 1, p + 1));
+        setQElapsed(0);
+      } else if (e.key === 'ArrowLeft') {
+        setIdx((p) => Math.max(0, p - 1));
+        setQElapsed(0);
+      } else if (e.key.toLowerCase() === 'm' && qCur) {
+        setMarked((p) => ({ ...p, [qCur.id]: !p[qCur.id] }));
+      } else if (['1', '2', '3', '4'].includes(e.key) && qCur) {
+        const optIdx = Number(e.key) - 1;
+        if (!struckOptions[`${qCur.id}-${optIdx}`] && optIdx < qCur.options.length) {
+          setAnswers((p) => ({ ...p, [qCur.id]: optIdx }));
+          soundFX.playTap();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cbtActive, cbtPart, idx, struckOptions]);
+
   return (
-    <div className="space-y-6 max-w-6xl mx-auto fluid-screen">
+    <div className="space-y-6 max-w-6xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">CBT Simulator &amp; Mocks</h1>
@@ -193,7 +243,7 @@ export default function CbtMockScreen() {
       </div>
 
       {cbtActive ? (
-        <div className="glass-card rounded-2xl sm:rounded-3xl p-4 sm:p-6 space-y-4 border border-sky-500/40">
+        <div className="solid-clinical-card rounded-2xl sm:rounded-3xl p-4 sm:p-6 space-y-4 border border-sky-500/40">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-bold text-sky-400">
@@ -258,7 +308,7 @@ export default function CbtMockScreen() {
 
           {/* Prometric Question Palette Drawer */}
           {showPalette && (
-            <div className="p-3 bg-black/30 rounded-2xl border border-white/10 space-y-2">
+            <div className="p-3 bg-black/30 rounded-2xl border border-white/10 space-y-2 reveal-pop">
               <div className="flex items-center justify-between text-[11px] text-slate-300">
                 <span className="font-bold">TCS iON Status Palette:</span>
                 <div className="flex items-center gap-2 text-[10px]">
@@ -267,7 +317,7 @@ export default function CbtMockScreen() {
                   <span className="flex items-center gap-1"><span className="w-2 h-2 rounded bg-slate-600" /> Unanswered</span>
                 </div>
               </div>
-              <div className="grid grid-cols-10 sm:grid-cols-15 md:grid-cols-20 gap-1.5 max-h-36 overflow-y-auto p-1">
+              <div className="grid gap-1.5 max-h-36 overflow-y-auto p-1" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(34px, 1fr))' }}>
                 {qList.map((item, qI) => {
                   const isAns = answers[item.id] !== undefined;
                   const isRev = Boolean(marked[item.id]);
@@ -297,7 +347,7 @@ export default function CbtMockScreen() {
 
           {/* Prometric Scratchpad Drawer */}
           {scratchpadOpen && (
-            <div className="p-3 bg-black/40 rounded-2xl border border-white/10 space-y-2">
+            <div className="p-3 bg-black/40 rounded-2xl border border-white/10 space-y-2 reveal-pop">
               <div className="flex items-center justify-between text-xs text-slate-300">
                 <span className="font-bold">Digital Rough Scratchpad (White Sheet Simulation)</span>
                 <button type="button" onClick={() => setScratchNotes('')} className="text-[10px] text-slate-400 hover:text-white">Clear</button>
@@ -311,7 +361,8 @@ export default function CbtMockScreen() {
             </div>
           )}
 
-          <div className="text-sm font-semibold text-white leading-relaxed">{q.num}. {q.q}</div>
+          <div key={q.id} className="space-y-4 fluid-panel">
+          <div className="font-semibold text-white leading-relaxed question-stem">{q.num}. {q.q}</div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
             {q.options.map((opt, oIdx) => {
@@ -385,17 +436,44 @@ export default function CbtMockScreen() {
               Next
             </button>
           </div>
+          </div>
+          <div className="text-[10px] text-slate-400 text-center">
+            Keyboard: 1-4 Select Option | Left/Right Prev/Next | M Mark for Review
+          </div>
         </div>
       ) : (
-        <div className="glass-card rounded-2xl sm:rounded-3xl p-6 text-center space-y-3">
-          <h3 className="text-base font-bold text-white">Timed CBT Simulator (Part A 75m Lock + TCS iON Palette)</h3>
+        <div className="glass-card rounded-2xl sm:rounded-3xl p-6 text-center space-y-4">
+          {cbtSummary && (
+            <div className="p-4 rounded-2xl bg-sky-500/10 border border-sky-400/30 text-left space-y-3 reveal-pop">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong className="text-sm font-extrabold text-white">CBT Drill Complete - Scorecard Logged</strong>
+                <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 font-mono text-xs font-bold">
+                  {cbtSummary.totalScore} marks ({cbtSummary.accuracy}% acc)
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-xs num-tabular">
+                <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/10">
+                  <div className="text-slate-400">Part A ({CBT_PART_A_MOCK_QUESTIONS.length} Qs)</div>
+                  <div className="font-bold text-white">{cbtSummary.pAC} Correct / {cbtSummary.pAW} Wrong / {cbtSummary.pAU} Skipped</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/10">
+                  <div className="text-slate-400">Part B ({CBT_PART_B_MOCK_QUESTIONS.length} Qs)</div>
+                  <div className="font-bold text-white">{cbtSummary.pBC} Correct / {cbtSummary.pBW} Wrong / {cbtSummary.pBU} Skipped</div>
+                </div>
+              </div>
+            </div>
+          )}
+          <h3 className="text-base font-bold text-white">
+            Timed CBT Simulator (Part A 75m Lock + TCS iON Palette - {CBT_PART_A_MOCK_QUESTIONS.length}+{CBT_PART_B_MOCK_QUESTIONS.length} Sample Bank)
+          </h3>
           <p className="text-xs text-slate-400 max-w-md mx-auto">
-            Experience the real pressure: 100 questions in Part A strictly auto-locking after 75 minutes, followed by 140 questions in Part B.
+            Experience the real pressure: strict Part A auto-lock with TCS iON Palette, option strike-out, and scratchpad, plus full 240-Q mock logging below.
           </p>
           <button
             type="button"
             onClick={() => {
               setCbtActive(true);
+              setCbtSummary(null);
               setCbtPart('A');
               setPartALocked(false);
               setTimerA(75 * 60);
@@ -403,11 +481,12 @@ export default function CbtMockScreen() {
               setIdx(0);
               setAnswers({});
               setMarked({});
+              setStruckOptions({});
               setQElapsed(0);
             }}
             className="px-5 py-3 rounded-2xl bg-sky-500 text-white font-bold text-xs apple-press shadow-md"
           >
-            Start Timed CBT Session
+            {cbtSummary ? 'Retake Timed CBT Session' : 'Start Timed CBT Session'}
           </button>
         </div>
       )}

@@ -46,7 +46,7 @@ export function GoalProximityMeter({
         }.`;
 
   return (
-    <div className="glass-card rounded-3xl p-6 space-y-4 border border-sky-400/30 fluid-screen">
+    <div className="glass-card rounded-3xl p-6 space-y-4 border border-sky-400/30">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <span className="text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-1 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">

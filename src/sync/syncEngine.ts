@@ -1,4 +1,4 @@
-import { createClient, type RealtimeChannel, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { createClient, type RealtimeChannel, type SupabaseClient, type User } from '@supabase/supabase-js';
 import {
   addConflict,
   clearAllRecordsAndEvents,
@@ -18,7 +18,7 @@ import {
   setMeta
 } from './db';
 import { packHlc, receiveHlc, tickHlc, type HlcState } from './hlc';
-import { isExpiredTombstone, mergeRecordSets, TOMBSTONE_RETENTION_MS } from './merge';
+import { mergeRecordSets, TOMBSTONE_RETENTION_MS } from './merge';
 import type {
   CollectionName,
   ImmutableEvent,
@@ -71,7 +71,6 @@ export interface SupabaseConfig {
 export class CloudSyncEngine {
   private client: SupabaseClient | null = null;
   private user: User | null = null;
-  private session: Session | null = null;
   private status: SyncStatusKind = 'saved_locally';
   private statusMessage = 'Saved locally';
   private lastSyncedAt: string | null = null;
@@ -179,7 +178,6 @@ export class CloudSyncEngine {
     if (!cfg.url || !cfg.anonKey || cfg.url.includes('YOUR_PROJECT_ID')) {
       this.client = null;
       this.user = null;
-      this.session = null;
       return;
     }
 
@@ -192,7 +190,6 @@ export class CloudSyncEngine {
     });
 
     this.client.auth.onAuthStateChange((_event, session) => {
-      this.session = session;
       this.user = session?.user ?? null;
       if (this.user) {
         this.setupRealtime();
@@ -206,7 +203,6 @@ export class CloudSyncEngine {
     });
 
     void this.client.auth.getSession().then(({ data: { session } }) => {
-      this.session = session;
       this.user = session?.user ?? null;
       if (this.user) {
         this.setupRealtime();
@@ -723,7 +719,6 @@ export class CloudSyncEngine {
       type: 'email'
     });
     if (error) throw error;
-    this.session = data.session;
     this.user = data.user;
     this.setupRealtime();
     this.startFallbackPolling();
@@ -737,7 +732,6 @@ export class CloudSyncEngine {
       password
     });
     if (error) throw error;
-    this.session = data.session;
     this.user = data.user;
     this.setupRealtime();
     this.startFallbackPolling();
@@ -752,7 +746,6 @@ export class CloudSyncEngine {
     });
     if (error) throw error;
     if (data.session) {
-      this.session = data.session;
       this.user = data.user;
       this.setupRealtime();
       this.startFallbackPolling();
@@ -767,7 +760,6 @@ export class CloudSyncEngine {
       await this.client.auth.signOut();
     }
     this.user = null;
-    this.session = null;
     await this.refreshStatus();
   }
 

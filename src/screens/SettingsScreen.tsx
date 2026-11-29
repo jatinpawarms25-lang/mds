@@ -1,12 +1,15 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { useSyncCollection, useSyncConflicts, useSyncStatus } from '../hooks/useSyncStore';
+import { DEFAULT_DECK_OPTIONS } from '../memory/fsrs';
+import type { DeckOptions } from '../memory/types';
 import { syncEngine } from '../sync/syncEngine';
-import { soundFX } from '../utils/audio';
+import { ambientAudio, soundFX, speechFX, type AmbientSoundscape } from '../utils/audio';
 import { setHapticsEnabled, triggerHaptic } from '../utils/haptics';
 
 export default function SettingsScreen() {
   const syncInfo = useSyncStatus();
   const { items: settingsRows, putItem } = useSyncCollection<{ value: unknown }>('settings');
+  const { items: deckOptRows, putItem: putDeckOpt } = useSyncCollection<DeckOptions>('decks');
   const { conflicts, restore, dismiss } = useSyncConflicts();
 
   const [email, setEmail] = useState('');
@@ -20,6 +23,8 @@ export default function SettingsScreen() {
   const [advKey, setAdvKey] = useState(() => syncEngine.getConfig().anonKey);
   const [deviceName, setDeviceName] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState('');
+  const [confirmResetLocal, setConfirmResetLocal] = useState(false);
+  const [settingsMsg, setSettingsMsg] = useState('');
 
   useEffect(() => {
     if (syncInfo?.deviceName && !deviceName) {
@@ -35,6 +40,14 @@ export default function SettingsScreen() {
   const setSetting = (key: string, val: unknown) => {
     void putItem(key, { value: val });
   };
+
+  const currentDeckOptions: DeckOptions = {
+    ...DEFAULT_DECK_OPTIONS,
+    ...(deckOptRows.find((d) => d.id === 'default')?.data || {})
+  };
+  const retentionPct = String(
+    getSetting('retention') || Math.round((currentDeckOptions.desiredRetention || 0.9) * 100)
+  );
 
   const handleExport = async () => {
     const json = await syncEngine.exportFullBackupJson();
@@ -225,7 +238,7 @@ export default function SettingsScreen() {
                 placeholder="Device name"
                 className="bg-white/5 border border-white/10 rounded-xl p-2 text-white"
               />
-              <button onClick={() => void syncEngine.setDeviceName(deviceName)} className="px-3 py-2 rounded-xl bg-white/10 text-white font-bold">
+              <button onClick={() => void syncEngine.setDeviceName(deviceName).then(() => setSettingsMsg('Device name updated.'))} className="px-3 py-2 rounded-xl bg-white/10 text-white font-bold">
                 Save Device Name
               </button>
             </div>
@@ -254,16 +267,19 @@ export default function SettingsScreen() {
                 className="w-full bg-white/5 border border-white/10 rounded-xl p-2 text-white font-mono"
               />
               <div className="flex gap-2">
-                <button onClick={() => syncEngine.saveAdvancedOverride(advUrl, advKey)} className="px-3 py-1.5 rounded-xl bg-sky-500 text-white font-bold">
+                <button onClick={() => { syncEngine.saveAdvancedOverride(advUrl, advKey); setSettingsMsg('Supabase override saved.'); }} className="px-3 py-1.5 rounded-xl bg-sky-500 text-white font-bold">
                   Apply Override
                 </button>
-                <button onClick={() => syncEngine.clearAdvancedOverride()} className="px-3 py-1.5 rounded-xl bg-white/10 text-white font-bold">
+                <button onClick={() => { syncEngine.clearAdvancedOverride(); setSettingsMsg('Supabase override cleared.'); }} className="px-3 py-1.5 rounded-xl bg-white/10 text-white font-bold">
                   Clear Override
                 </button>
               </div>
             </div>
           )}
         </div>
+        {settingsMsg && (
+          <p className="text-xs font-bold text-emerald-300 reveal-pop">{settingsMsg}</p>
+        )}
       </div>
 
       {/* Sync Conflicts */}
@@ -291,21 +307,37 @@ export default function SettingsScreen() {
 
       {/* Appearance & Glass Quality (Part 13) */}
       <div className="glass-card rounded-3xl p-6 space-y-4">
-        <h2 className="text-base font-extrabold text-white">Appearance &amp; Glass Quality (Part 13)</h2>
+        <h2 className="text-base font-extrabold text-white">Appearance &amp; Liquid Glass (Part 13)</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div>
+            <label className="text-slate-300 font-semibold block mb-1">Theme Style</label>
+            <select
+              value={getSetting('theme') || 'dark'}
+              onChange={(e) => {
+                setSetting('theme', e.target.value);
+                soundFX.playTap();
+              }}
+              className="w-full bg-white/5 border border-white/10 rounded-xl p-2.5 text-white min-h-[44px]"
+            >
+              <option value="dark" className="bg-slate-900">Dark Liquid Glass</option>
+              <option value="light" className="bg-slate-900">Light Ceramic Glass</option>
+              <option value="oled" className="bg-slate-900">True OLED Midnight Black</option>
+              <option value="system" className="bg-slate-900">System Auto (Follow macOS/Android)</option>
+            </select>
+          </div>
           <div>
             <label className="text-slate-300 font-semibold block mb-1">Glass Quality</label>
             <select
               value={getSetting('glassQuality') || 'auto'}
               onChange={(e) => setSetting('glassQuality', e.target.value)}
-              className="w-full bg-white/5 border border-white/10 rounded-xl p-2.5 text-white"
+              className="w-full bg-white/5 border border-white/10 rounded-xl p-2.5 text-white min-h-[44px]"
             >
               <option value="auto" className="bg-slate-900">Auto (1-second FPS probe)</option>
               <option value="high" className="bg-slate-900">High (Full Liquid Glass)</option>
               <option value="low" className="bg-slate-900">Low (Solid Translucent)</option>
             </select>
           </div>
-          <div className="flex items-end">
+          <div className="flex items-end sm:col-span-2">
             <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/5 border border-white/10 w-full cursor-pointer">
               <input
                 type="checkbox"
@@ -337,7 +369,7 @@ export default function SettingsScreen() {
             <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/5 border border-white/10 w-full cursor-pointer min-h-[44px]">
               <input
                 type="checkbox"
-                checked={soundFX.isEnabled()}
+                checked={getSetting('soundEnabled') !== 'false' && soundFX.isEnabled()}
                 onChange={(e) => {
                   const enabled = e.target.checked;
                   soundFX.setEnabled(enabled);
@@ -353,20 +385,100 @@ export default function SettingsScreen() {
           </div>
           <div>
             <label className="text-slate-300 font-semibold block mb-1">
-              FSRS Desired Retention: {getSetting('retention') || '90'}%
+              Voice Narration Speed ({Number(getSetting('speechRate') || speechFX.getRate()).toFixed(2)}x)
+            </label>
+            <input
+              type="range"
+              min="0.80"
+              max="1.50"
+              step="0.05"
+              value={getSetting('speechRate') || String(speechFX.getRate())}
+              onChange={(e) => {
+                const r = Number(e.target.value);
+                speechFX.setRate(r);
+                setSetting('speechRate', r);
+                soundFX.playTap();
+              }}
+              className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-sky-400"
+            />
+            <div className="flex justify-between text-[10px] text-slate-400 font-mono mt-0.5">
+              <span>0.80x Slow</span>
+              <span>1.05x Clear</span>
+              <span>1.50x Fast Recall</span>
+            </div>
+          </div>
+          <div>
+            <label className="text-slate-300 font-semibold block mb-1">
+              Ambient Focus Soundscape &amp; Volume ({Math.round(Number(getSetting('ambientVolume') || ambientAudio.getVolume()) * 100)}%)
+            </label>
+            <div className="flex items-center gap-2">
+              <select
+                value={ambientAudio.getMode()}
+                onChange={(e) => {
+                  ambientAudio.start(e.target.value as AmbientSoundscape);
+                  soundFX.playTap();
+                }}
+                className="bg-white/5 border border-white/10 rounded-xl p-2 text-white text-xs min-h-[38px]"
+              >
+                <option value="off" className="bg-slate-900">Off</option>
+                <option value="brown" className="bg-slate-900">Brown Noise</option>
+                <option value="rain" className="bg-slate-900">Soft Rain</option>
+                <option value="focus40" className="bg-slate-900">40Hz Focus</option>
+              </select>
+              <input
+                type="range"
+                min="0.10"
+                max="1.00"
+                step="0.05"
+                value={getSetting('ambientVolume') || String(ambientAudio.getVolume())}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  ambientAudio.setVolume(v);
+                  setSetting('ambientVolume', v);
+                }}
+                className="flex-1 h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-sky-400"
+              />
+            </div>
+          </div>
+          <div className="flex items-end col-span-1 sm:col-span-2">
+            <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/5 border border-white/10 w-full cursor-pointer min-h-[44px]">
+              <input
+                type="checkbox"
+                checked={getSetting('speechAutoRead') === 'true'}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  speechFX.setAutoRead(on);
+                  setSetting('speechAutoRead', on);
+                  if (on) speechFX.speak('settings-test', 'Auto-voice flashcards enabled');
+                }}
+              />
+              <div>
+                <span className="text-slate-200 font-semibold block">Hands-Free Auto-Voice in Memory (FSRS)</span>
+                <span className="text-slate-400 text-[11px] block">Automatically speak card fronts and answers aloud during active spaced repetition</span>
+              </div>
+            </label>
+          </div>
+          <div>
+            <label className="text-slate-300 font-semibold block mb-1">
+              FSRS Desired Retention: {retentionPct}%
             </label>
             <input
               type="range"
               min="80"
               max="97"
-              value={getSetting('retention') || '90'}
+              value={retentionPct}
               onChange={(e) => {
-                setSetting('retention', e.target.value);
+                const pct = e.target.value;
+                setSetting('retention', pct);
+                void putDeckOpt('default', {
+                  ...currentDeckOptions,
+                  desiredRetention: Math.min(0.97, Math.max(0.8, Number(pct) / 100))
+                });
                 soundFX.playTap();
               }}
               className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-sky-400"
             />
-            <div className="flex justify-between text-[10px] text-slate-500 font-mono mt-0.5">
+            <div className="flex justify-between text-[10px] text-slate-400 font-mono mt-0.5">
               <span>80% (Longer intervals)</span>
               <span>90% (Recommended)</span>
               <span>97% (Strict Exam Mode)</span>
@@ -374,22 +486,23 @@ export default function SettingsScreen() {
           </div>
           <div>
             <label className="text-slate-300 font-semibold block mb-1">
-              Question Text Font Size: {getSetting('fontSize') || '16'}px
+              Question Text Font Size: {getSetting('fontSize') || '15'}px
             </label>
             <input
               type="range"
               min="13"
               max="22"
-              value={getSetting('fontSize') || '16'}
+              value={getSetting('fontSize') || '15'}
               onChange={(e) => {
                 setSetting('fontSize', e.target.value);
+                document.documentElement.style.setProperty('--question-font-size', `${e.target.value}px`);
                 soundFX.playTap();
               }}
               className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-sky-400"
             />
-            <div className="flex justify-between text-[10px] text-slate-500 font-mono mt-0.5">
+            <div className="flex justify-between text-[10px] text-slate-400 font-mono mt-0.5">
               <span>13px (Compact)</span>
-              <span>16px (Default)</span>
+              <span>15px (Default)</span>
               <span>22px (Large / High Legibility)</span>
             </div>
           </div>
@@ -446,16 +559,37 @@ export default function SettingsScreen() {
             Import JSON (MDS OS or Build A)
             <input type="file" accept=".json,application/json" onChange={(e) => void handleImport(e)} className="hidden" />
           </label>
-          <button
-            onClick={() => {
-              if (confirm('Clear local IndexedDB records on this device?')) {
-                void syncEngine.resetLocalDatabase();
-              }
-            }}
-            className="px-4 py-2.5 rounded-xl bg-rose-500/20 text-rose-300 font-bold"
-          >
-            Reset Local Data
-          </button>
+          {!confirmResetLocal ? (
+            <button
+              type="button"
+              onClick={() => setConfirmResetLocal(true)}
+              className="px-4 py-2.5 rounded-xl bg-rose-500/20 text-rose-300 font-bold apple-press"
+            >
+              Reset Local Data
+            </button>
+          ) : (
+            <div className="flex items-center gap-2 reveal-pop">
+              <button
+                type="button"
+                onClick={() => {
+                  void syncEngine.resetLocalDatabase().then(() => {
+                    setConfirmResetLocal(false);
+                    setSettingsMsg('Local IndexedDB wiped clean.');
+                  });
+                }}
+                className="px-4 py-2.5 rounded-xl bg-rose-600 text-white font-bold apple-press"
+              >
+                Confirm Erase Device DB
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmResetLocal(false)}
+                className="px-3 py-2.5 rounded-xl bg-white/10 text-slate-300 font-bold apple-press"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
         </div>
 
         {syncInfo?.userEmail && (

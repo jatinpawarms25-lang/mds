@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { computeStudyAnalytics, type ErrorInput, type MockSummaryInput } from '../analytics/engine';
 import { GoalProximityMeter } from '../components/GoalProximityMeter';
+import { SpeakButton } from '../components/SpeakButton';
 import { useSyncCollection } from '../hooks/useSyncStore';
 import type { CardRecord } from '../memory/types';
 import { syncEngine } from '../sync/syncEngine';
 import type { SyncSnapshotInfo } from '../sync/types';
-import { soundFX } from '../utils/audio';
+import { ambientAudio, soundFX, type AmbientSoundscape } from '../utils/audio';
 import { triggerHaptic } from '../utils/haptics';
 
 export type ScreenId =
@@ -77,6 +78,16 @@ export default function TodayScreen({ onNavigate, syncInfo }: Props) {
   const [pomoMinutes, setPomoMinutes] = useState(50);
   const [pomoSeconds, setPomoSeconds] = useState(50 * 60);
   const [pomoActive, setPomoActive] = useState(false);
+  const [focusAppliedMsg, setFocusAppliedMsg] = useState('');
+  const [ambientMode, setAmbientMode] = useState<AmbientSoundscape>(() => ambientAudio.getMode());
+
+  useEffect(() => {
+    return ambientAudio.subscribe(() => {
+      setAmbientMode(ambientAudio.getMode());
+    });
+  }, []);
+
+  const currentTrivia = DENTAL_TRIVIA[Math.floor(Date.now() / 60000) % DENTAL_TRIVIA.length];
 
   useEffect(() => {
     if (!pomoActive) return;
@@ -118,7 +129,7 @@ export default function TodayScreen({ onNavigate, syncInfo }: Props) {
   const targetCollegeMarks = Number(settingsMap.targetCollegeMarks || targetScore || 810);
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto fluid-screen">
+    <div className="space-y-6 max-w-6xl mx-auto">
       <div>
         <h1 className="text-3xl md:text-4xl font-extrabold text-white tracking-tight">Today</h1>
         <p className="text-xs text-slate-400 mt-1">
@@ -209,6 +220,8 @@ export default function TodayScreen({ onNavigate, syncInfo }: Props) {
                   key={block.key}
                   type="button"
                   onClick={() => {
+                    if (!checked) soundFX.playChime();
+                    else soundFX.playTap();
                     triggerHaptic(checked ? 'light' : 'success');
                     void putRoutine(todayKey, { ...todayRoutine, [block.key]: !checked });
                   }}
@@ -216,8 +229,12 @@ export default function TodayScreen({ onNavigate, syncInfo }: Props) {
                     checked ? 'bg-emerald-500/10 border-emerald-500/30 text-white' : 'bg-white/[0.02] border-white/10'
                   }`}
                 >
-                  <div className={`w-6 h-6 rounded-lg flex items-center justify-center font-bold text-xs ${checked ? 'bg-emerald-500 text-white' : 'bg-white/10 text-slate-400'}`}>
-                    {checked ? 'v' : ''}
+                  <div className={`w-6 h-6 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 transition-colors ${checked ? 'bg-emerald-500 text-white' : 'bg-white/10 text-slate-400'}`}>
+                    {checked && (
+                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    )}
                   </div>
                   <div>
                     <div className="text-xs font-bold text-white flex items-center gap-2">
@@ -251,21 +268,21 @@ export default function TodayScreen({ onNavigate, syncInfo }: Props) {
               <button
                 type="button"
                 onClick={() => { setPomoMinutes(25); setPomoSeconds(25 * 60); setPomoActive(false); soundFX.playTap(); }}
-                className={`py-1 rounded-lg border ${pomoMinutes === 25 ? 'bg-sky-500/20 text-sky-300 border-sky-400/40' : 'bg-white/5 border-white/10 text-slate-300'}`}
+                className={`py-1.5 rounded-xl border min-h-[38px] apple-press ${pomoMinutes === 25 ? 'bg-sky-500/20 text-sky-300 border-sky-400/40 font-bold' : 'bg-white/5 border-white/10 text-slate-300'}`}
               >
                 25m Classic
               </button>
               <button
                 type="button"
                 onClick={() => { setPomoMinutes(50); setPomoSeconds(50 * 60); setPomoActive(false); soundFX.playTap(); }}
-                className={`py-1 rounded-lg border ${pomoMinutes === 50 ? 'bg-sky-500/20 text-sky-300 border-sky-400/40' : 'bg-white/5 border-white/10 text-slate-300'}`}
+                className={`py-1.5 rounded-xl border min-h-[38px] apple-press ${pomoMinutes === 50 ? 'bg-sky-500/20 text-sky-300 border-sky-400/40 font-bold' : 'bg-white/5 border-white/10 text-slate-300'}`}
               >
                 50m Deep
               </button>
               <button
                 type="button"
                 onClick={() => { setPomoMinutes(90); setPomoSeconds(90 * 60); setPomoActive(false); soundFX.playTap(); }}
-                className={`py-1 rounded-lg border ${pomoMinutes === 90 ? 'bg-sky-500/20 text-sky-300 border-sky-400/40' : 'bg-white/5 border-white/10 text-slate-300'}`}
+                className={`py-1.5 rounded-xl border min-h-[38px] apple-press ${pomoMinutes === 90 ? 'bg-sky-500/20 text-sky-300 border-sky-400/40 font-bold' : 'bg-white/5 border-white/10 text-slate-300'}`}
               >
                 90m Exam
               </button>
@@ -274,17 +291,54 @@ export default function TodayScreen({ onNavigate, syncInfo }: Props) {
               <button
                 type="button"
                 onClick={() => { setPomoActive(!pomoActive); soundFX.playTap(); }}
-                className={`w-full py-2.5 rounded-xl font-bold text-xs ${pomoActive ? 'bg-amber-500 text-white' : 'bg-sky-500 text-white'}`}
+                className={`w-full py-2.5 rounded-xl font-bold text-xs apple-press ${pomoActive ? 'bg-amber-500 text-white' : 'bg-sky-500 text-white'}`}
               >
                 {pomoActive ? 'Pause Timer' : 'Start Focus Timer'}
               </button>
               <button
                 type="button"
                 onClick={() => { setPomoSeconds(pomoMinutes * 60); setPomoActive(false); soundFX.playTap(); }}
-                className="px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold"
+                className="px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold apple-press"
               >
                 Reset
               </button>
+            </div>
+            <div className="space-y-1.5 pt-1 border-t border-white/10">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="uppercase font-bold text-slate-400 tracking-wider">Focus Audio (Offline)</span>
+                <span className="font-mono text-sky-300">{ambientMode === 'off' ? 'Muted' : ambientMode}</span>
+              </div>
+              <div className="grid grid-cols-4 gap-1 text-[10px] font-bold">
+                {([
+                  ['off', 'Off'],
+                  ['brown', 'Brown'],
+                  ['rain', 'Rain'],
+                  ['focus40', '40Hz']
+                ] as const).map(([mId, label]) => (
+                  <button
+                    key={mId}
+                    type="button"
+                    onClick={() => {
+                      soundFX.playTap();
+                      ambientAudio.start(mId);
+                    }}
+                    className={`py-1.5 rounded-lg border transition-all min-h-[34px] ${
+                      ambientMode === mId
+                        ? 'bg-sky-500 text-white border-sky-400'
+                        : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 text-[11px] space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] uppercase font-bold text-sky-400 tracking-wider">Break-Time Dental History Pearl</span>
+                <SpeakButton id="today-pearl" text={currentTrivia} label="Listen" />
+              </div>
+              <p className="text-slate-300 leading-relaxed">{currentTrivia}</p>
             </div>
           </div>
 
@@ -301,7 +355,7 @@ export default function TodayScreen({ onNavigate, syncInfo }: Props) {
               Open CBT Mock Simulator & Calculator
             </button>
             <button onClick={() => onNavigate('ibq_spotter')} className="w-full py-3 px-4 rounded-2xl bg-white/5 border border-white/10 text-white font-bold text-xs apple-press text-left">
-              15-Image Diagnosis Drill
+              Unlimited Image Wall &amp; IBQs
             </button>
             <button onClick={() => onNavigate('pdf_report')} className="w-full py-3 px-4 rounded-2xl bg-white/5 border border-white/10 text-white font-bold text-xs apple-press text-left">
               PDF to Report Studio
@@ -320,12 +374,25 @@ export default function TodayScreen({ onNavigate, syncInfo }: Props) {
             </div>
             <p className="text-slate-300 leading-relaxed">{analytics.nextAction}</p>
             {analytics.weakestSubjects.length > 0 && (
-              <button
-                onClick={() => void syncEngine.putRecordLocal('settings', 'weeklyFocusSubject', { value: analytics.weakestSubjects[0].subject })}
-                className="w-full py-2 px-3 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 font-bold text-left apple-press"
-              >
-                Apply Focus to Plan: {analytics.weakestSubjects[0].subject}
-              </button>
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const subj = analytics.weakestSubjects[0].subject;
+                    soundFX.playChime();
+                    triggerHaptic('success');
+                    void syncEngine.putRecordLocal('settings', 'weeklyFocusSubject', { value: subj });
+                    setFocusAppliedMsg(`Weekly Plan focus set to ${subj}`);
+                    setTimeout(() => setFocusAppliedMsg(''), 3500);
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 font-bold text-left apple-press"
+                >
+                  Apply Focus to Plan: {analytics.weakestSubjects[0].subject}
+                </button>
+                {focusAppliedMsg && (
+                  <p className="text-[11px] font-bold text-emerald-300 reveal-pop">{focusAppliedMsg}</p>
+                )}
+              </div>
             )}
           </div>
         </div>

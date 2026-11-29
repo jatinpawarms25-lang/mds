@@ -73,7 +73,7 @@ export default function PdfReportScreen() {
     const reviewCount = activeCards.filter((c) => c.state === 'review').length;
     const leechesCount = activeCards.filter((c) => c.isLeech).length;
 
-    const sortedMocks = [...mocks].map((m) => m.data).sort((a, b) => a.date.localeCompare(b.date));
+    const sortedMocks = [...mocks].map((m) => m.data).sort((a, b) => (a?.date || '').localeCompare(b?.date || ''));
     const last3 = sortedMocks.slice(-3);
     const lastThreeMocksAvg =
       last3.length > 0 ? Math.round(last3.reduce((s, m) => s + m.totalScore, 0) / last3.length) : null;
@@ -263,7 +263,7 @@ export default function PdfReportScreen() {
       </div>
 
       {tab === 'pdf_upload' && (
-        <div className="solid-clinical-card rounded-3xl p-6 space-y-4">
+        <div key="pdf-upload" className="solid-clinical-card rounded-3xl p-6 space-y-4 fluid-panel">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
             <div className="md:col-span-2">
               <label htmlFor="report-title-input" className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: 'var(--text-secondary)' }}>

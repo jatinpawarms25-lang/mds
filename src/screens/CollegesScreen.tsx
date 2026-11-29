@@ -30,14 +30,16 @@ export default function CollegesScreen() {
 
   const latestMockScore = useMemo(() => {
     if (mocks.length === 0) return null;
-    const s = [...mocks].sort((a, b) => a.data.date.localeCompare(b.data.date));
-    return s[s.length - 1].data.totalScore;
+    const s = [...mocks].sort((a, b) => (a.data?.date || '').localeCompare(b.data?.date || ''));
+    return s[s.length - 1]?.data?.totalScore ?? null;
   }, [mocks]);
 
   const targetCollegeId = useMemo(() => {
     const r = settingsRows.find((s) => s.id === 'targetCollegeId');
     return r?.data?.value ? String(r.data.value) : 'c17';
   }, [settingsRows]);
+
+  const [collegeMsg, setCollegeMsg] = useState('');
 
   const handleSetGoalCollege = async (c: CollegeRow) => {
     triggerHaptic('success');
@@ -46,6 +48,8 @@ export default function CollegesScreen() {
     await putSetting('targetCollegeName', { value: c.name });
     await putSetting('targetCollegeMarks', { value: reqMarks });
     await putSetting('targetScore', { value: reqMarks });
+    setCollegeMsg(`Dream Goal updated: ${c.name} (~${reqMarks}/960 marks)`);
+    setTimeout(() => setCollegeMsg(''), 3500);
   };
 
   const handleAdd = async (c: CollegeRow) => {
@@ -75,7 +79,12 @@ export default function CollegesScreen() {
   const hasSimRank = simRank.trim() !== '' && Number.isFinite(parsedRank) && parsedRank >= 1;
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto fluid-screen">
+    <div className="space-y-6 max-w-6xl mx-auto">
+      {collegeMsg && (
+        <div className="p-3 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300 font-bold reveal-pop">
+          {collegeMsg}
+        </div>
+      )}
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
           <h1 className="text-xl sm:text-3xl font-extrabold text-white tracking-tight">Colleges, Cutoffs &amp; Required Marks</h1>
@@ -221,7 +230,7 @@ export default function CollegesScreen() {
       </div>
 
       {/* Desktop Table (hidden on mobile, visible >= md / 768px) */}
-      <div className="hidden md:block glass-card rounded-3xl p-6 overflow-x-auto">
+      <div className="hidden md:block glass-card rounded-3xl p-5 lg:p-6 overflow-x-auto pb-3">
         <table className="w-full text-left text-xs text-slate-300">
           <thead className="text-[11px] uppercase text-slate-400 border-b border-white/10">
             <tr>

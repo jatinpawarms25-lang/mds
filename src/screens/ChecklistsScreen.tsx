@@ -28,7 +28,11 @@ export default function ChecklistsScreen() {
                     }`}
                   >
                     <span className={`w-5 h-5 rounded flex items-center justify-center font-bold shrink-0 ${done ? 'bg-emerald-500 text-white' : 'bg-white/10'}`}>
-                      {done ? 'v' : ''}
+                      {done && (
+                        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      )}
                     </span>
                     <span>{item.text}</span>
                   </button>
