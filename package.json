@@ -36,6 +36,9 @@
       ],
       "icon": "public/icon-512.png",
       "category": "public.app-category.education"
+    },
+    "directories": {
+      "output": "dist-mac"
     }
   },
   "dependencies": {
