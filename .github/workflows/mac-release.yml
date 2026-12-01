@@ -1,0 +1,40 @@
+name: Mac App Release
+
+# Builds the macOS desktop app (Electron, same dist/ as the web app)
+# on a macOS runner, on every push to capacitor-mobile, and attaches
+# the .dmg and .zip to a GitHub Release when a v* tag is pushed.
+# Unsigned build: no Apple Developer certificate is configured, so
+# first launch needs right-click -> Open in Finder (Gatekeeper).
+on:
+  push:
+    branches: [capacitor-mobile]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run mac:dist
+      - name: Upload Mac app
+        uses: actions/upload-artifact@v4
+        with:
+          name: apexmds-mac
+          path: |
+            dist-mac/*.dmg
+            dist-mac/*.zip
+          if-no-files-found: error
+      - name: Create GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist-mac/*.dmg
+            dist-mac/*.zip
+          generate_release_notes: true

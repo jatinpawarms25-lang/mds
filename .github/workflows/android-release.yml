@@ -1,0 +1,46 @@
+name: Android APK Release
+
+# Builds a debug APK (installable directly on Android, no signing keys
+# needed) on every push to capacitor-mobile, and attaches it to a GitHub
+# Release when a v* tag is pushed, e.g. v1.0.0-mobile.
+on:
+  push:
+    branches: [capacitor-mobile]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - run: npm ci
+      - run: npm run build
+      # The android/ folder is committed text-only (launcher/splash PNGs
+      # and gradle-wrapper.jar are binary and are not in the repo).
+      # Regenerate the native project here so ./gradlew and the icons
+      # exist for the build. App id/name come from capacitor.config.ts.
+      - run: rm -rf android && npx cap add android && npx cap sync android
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: apexmds-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Create GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          generate_release_notes: true
