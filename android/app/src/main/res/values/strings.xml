@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ApexMDS</string>
+    <string name="title_activity_main">ApexMDS</string>
+    <string name="package_name">com.apextmds.app</string>
+    <string name="custom_url_scheme">com.apextmds.app</string>
+</resources>
