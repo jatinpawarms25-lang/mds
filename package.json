@@ -11,9 +11,43 @@
     "lint:ascii": "node scripts/ci_checks.mjs --ascii",
     "lint:secrets": "node scripts/ci_checks.mjs --secrets",
     "lint:defaults": "node scripts/ci_checks.mjs --defaults",
-    "ci": "npm run lint:ascii && npm run lint:secrets && npm run lint:defaults && npm test && npm run build"
+    "ci": "npm run lint:ascii && npm run lint:secrets && npm run lint:defaults && npm test && npm run build",
+    "mobile:sync": "npm run build && npx cap sync",
+    "mobile:android": "npm run build && npx cap sync android",
+    "mobile:ios": "npm run build && npx cap sync ios",
+    "mobile:open:android": "npx cap open android",
+    "mobile:open:ios": "npx cap open ios",
+    "mac:dev": "npm run build && electron electron/main.cjs",
+    "mac:dist": "npm run build && electron-builder --mac --publish never"
+  },
+  "main": "electron/main.cjs",
+  "build": {
+    "appId": "com.apextmds.app",
+    "productName": "ApexMDS",
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "public/icon-512.png",
+      "category": "public.app-category.education"
+    }
   },
   "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.0.0",
+    "@capacitor/keyboard": "^9.0.0",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2",
     "@supabase/supabase-js": "^2.45.4",
     "idb": "^8.0.0",
     "jspdf": "^4.2.1",
@@ -30,6 +64,8 @@
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.14",
     "typescript": "^5.6.3",
-    "vitest": "^2.1.4"
+    "vitest": "^2.1.4",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
   }
 }
